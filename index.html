@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus Meridian | Cognitive OS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0a0514; --neon: #00F0FF; --purple: #9D00FF; --pink: #FF2A5F;
+            --text: #FFFFFF; --muted: #A09DB0; --glass: rgba(255, 255, 255, 0.03);
+            --border: rgba(255, 255, 255, 0.1); --alert: #ff0033;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Outfit', sans-serif; }
+        body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; display: flex; transition: 0.5s; }
+        body.strict-mode { background: #120000; }
+
+        .sidebar {
+            width: 260px; padding: 40px 20px; display: flex; flex-direction: column; gap: 10px;
+            border-right: 1px solid var(--border); background: rgba(0,0,0,0.4); backdrop-filter: blur(20px);
+            transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); z-index: 100;
+        }
+        .sidebar.hidden { transform: translateX(-100%); opacity: 0; pointer-events: none; }
+        .logo { font-size: 1.6rem; font-weight: 800; margin-bottom: 40px; color: #fff; letter-spacing: -0.5px; }
+        .logo span { color: var(--neon); }
+
+        .nav-btn {
+            background: transparent; border: none; color: var(--muted); padding: 14px; 
+            border-radius: 12px; text-align: left; font-size: 1rem; cursor: pointer; transition: 0.3s;
+        }
+        .nav-btn.active { color: #fff; background: rgba(255,255,255,0.07); border-left: 4px solid var(--neon); }
+
+        .main { flex: 1; padding: 40px; overflow-y: auto; position: relative; }
+        .view { display: none; opacity: 0; flex-direction: column; }
+        .view.active { display: flex; animation: fadeIn 0.4s forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .panel { background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 24px; padding: 30px; margin-bottom: 24px; }
+        
+        .mode-selector { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; }
+        .mode-btn { background: rgba(255,255,255,0.05); color: var(--muted); border: 1px solid var(--border); padding: 8px 16px; border-radius: 20px; cursor: pointer; font-size: 0.8rem; }
+        .mode-btn.active { border-color: var(--neon); color: var(--neon); background: rgba(0, 240, 255, 0.05); }
+
+        .time-display { font-size: 8rem; font-weight: 800; text-align: center; margin: 10px 0; background: linear-gradient(180deg, #FFF, #A09DB0); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-variant-numeric: tabular-nums; }
+        .time-display.glow { animation: neonPulse 1.5s infinite alternate; }
+        @keyframes neonPulse { from { text-shadow: 0 0 10px var(--neon); } to { text-shadow: 0 0 40px var(--neon); } }
+
+        .task-list { list-style: none; }
+        .task-item { display: flex; align-items: center; justify-content: space-between; padding: 15px; background: rgba(255,255,255,0.02); margin-bottom: 8px; border-radius: 12px; border: 1px solid var(--border); cursor: grab; }
+        .task-item.dragging { opacity: 0.4; border: 2px dashed var(--neon); }
+        .task-text { flex: 1; cursor: pointer; }
+        .task-text.done { text-decoration: line-through; opacity: 0.4; }
+
+        .editor-container { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; min-height: 350px; }
+        #mdInput { background: rgba(0,0,0,0.2); color: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 15px; resize: vertical; font-size: 1rem; line-height: 1.5; }
+        #mdOutput { background: rgba(255,255,255,0.02); border-radius: 12px; padding: 15px; overflow-y: auto; color: var(--muted); border: 1px solid var(--border); }
+
+        .btn { background: var(--neon); color: #000; border: none; padding: 12px 30px; border-radius: 50px; cursor: pointer; font-weight: 800; transition: 0.3s; font-size: 0.9rem; }
+        .btn:hover { transform: scale(1.02); box-shadow: 0 0 20px var(--neon); }
+        .btn-outline { background: transparent; color: #fff; border: 2px solid var(--border); margin-left: 10px; }
+        .btn-lock { background: transparent; border: 1px solid var(--alert); color: var(--alert); margin-top: 20px; }
+        .btn-lock.on { background: var(--alert); color: #fff; box-shadow: 0 0 20px var(--alert); }
+
+        canvas { width: 100% !important; height: 220px !important; border-radius: 12px; }
+    </style>
+</head>
+<body>
+
+    <audio id="ui-click" src="https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3" preload="auto"></audio>
+    <audio id="aud-rain" loop src="https://assets.mixkit.co/active_storage/sfx/1250/1250-preview.mp3"></audio>
+
+    <nav class="sidebar" id="sidebar">
+        <div class="logo">NEXUS<span>MERIDIAN</span></div>
+        <button class="nav-btn active" onclick="switchView('v-timer', this)">⏱️ Focus</button>
+        <button class="nav-btn" onclick="switchView('v-audio', this)">🎧 Soundscapes</button>
+        <button class="nav-btn" onclick="switchView('v-tasks', this)">📋 Mission</button>
+        <button class="nav-btn" onclick="switchView('v-notes', this)">🧠 Brain Dump</button>
+        <button class="nav-btn" style="margin-top:auto;" onclick="switchView('v-set', this)">⚙️ Settings</button>
+    </nav>
+
+    <main class="main" id="mainContent">
+        <div id="v-timer" class="view active">
+            <div class="panel" style="text-align:center;">
+                <div class="mode-selector">
+                    <button class="mode-btn active" onclick="setMode(25, this)">Pomodoro</button>
+                    <button class="mode-btn" onclick="setMode(50, this)">Flow</button>
+                    <button class="mode-btn" onclick="setMode(90, this)">Deep Work</button>
+                </div>
+                <div id="timeDisplay" class="time-display">25:00</div>
+                <button class="btn" id="startBtn" onclick="toggleTimer()">Initialize Focus</button>
+                <button class="btn btn-outline" onclick="resetTimer()">Reset</button>
+                <br>
+                <button class="btn btn-lock" id="lockToggle" onclick="toggleStrict()">LOCKDOWN: OFF</button>
+            </div>
+        </div>
+
+        <div id="v-audio" class="view">
+            <h2 style="margin-bottom:20px;">Atmospheric Engine</h2>
+            <div class="panel">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; padding:15px; background:rgba(255,255,255,0.02); border-radius:15px;">
+                    <span>🌧️ Rainy Night (Ambient)</span>
+                    <button class="btn" onclick="playAudio('rain')">⏯ Toggle</button>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:15px; background:rgba(255,255,255,0.02); border-radius:15px;">
+                    <span>🧠 Neural Synth (14Hz Beta Waves)</span>
+                    <button class="btn btn-outline" id="binBtn" onclick="toggleBinaural()">Start Synthesis</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="v-tasks" class="view">
+            <div class="panel">
+                <div style="display:flex; gap:10px; margin-bottom:20px;">
+                    <input type="text" id="taskInp" style="flex:1; background:#000; border:1px solid var(--border); border-radius:8px; padding:12px; color:#fff;" placeholder="Add objective...">
+                    <button class="btn" onclick="addTask()">Add</button>
+                </div>
+                <ul id="taskList" class="task-list"></ul>
+            </div>
+            <div class="panel">
+                <h3>Focus Analytics (Last 7 Days)</h3>
+                <canvas id="analyticsCanvas"></canvas>
+            </div>
+        </div>
+
+        <div id="v-notes" class="view">
+            <h2 style="margin-bottom:20px;">Brain Dump</h2>
+            <div class="panel editor-container">
+                <textarea id="mdInput" onkeyup="parseMD()" placeholder="Jot down distractions to clear your mind..."></textarea>
+                <div id="mdOutput">Preview...</div>
+            </div>
+        </div>
+
+        <div id="v-set" class="view">
+            <div class="panel">
+                <h3>System Management</h3>
+                <p style="color:var(--muted); margin:15px 0;">Backup and port your local data.</p>
+                <button class="btn" onclick="exportData()">Export Data</button>
+                <button class="btn btn-outline" onclick="document.getElementById('impFile').click()">Import Data</button>
+                <input type="file" id="impFile" style="display:none" onchange="importData(event)">
+                <hr style="border:0; border-top:1px solid var(--border); margin:20px 0;">
+                <button class="btn" style="background:var(--pink); color:#fff;" onclick="if(confirm('Wipe system?')) {localStorage.clear(); location.reload();}">Factory Reset</button>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let timeLeft = 1500, timerId = null, isRunning = false, isStrict = false, dragIdx = null;
+
+        // FIXED: Reliable UI Sound
+        function sfx() { 
+            const s = document.getElementById('ui-click'); 
+            s.pause(); s.currentTime = 0; 
+            s.play().catch(()=>{}); 
+        }
+
+        function switchView(id, btn) {
+            sfx();
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            if(id === 'v-tasks') setTimeout(drawChart, 100);
+        }
+
+        function setMode(mins, btn) {
+            if(isRunning) return;
+            timeLeft = mins * 60;
+            document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            updateDisplay();
+        }
+
+        function toggleStrict() {
+            if(isRunning) return;
+            isStrict = !isStrict;
+            const btn = document.getElementById('lockToggle');
+            btn.innerText = isStrict ? "LOCKDOWN: ACTIVE" : "LOCKDOWN: OFF";
+            btn.classList.toggle('on');
+        }
+
+        function toggleTimer() { isRunning ? stopTimer() : startTimer(); }
+
+        function startTimer() {
+            isRunning = true; sfx();
+            document.getElementById('startBtn').innerText = 'Pause';
+            document.getElementById('timeDisplay').classList.add('glow');
+            if(isStrict) {
+                document.body.classList.add('strict-mode');
+                document.getElementById('sidebar').classList.add('hidden');
+                if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
+                window.onbeforeunload = () => "Focus Session Active!";
+            }
+            timerId = setInterval(() => {
+                timeLeft--; updateDisplay();
+                if(timeLeft <= 0) { clearInterval(timerId); logSession(); alert("Objective Secure."); resetTimer(); }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            isRunning = false; clearInterval(timerId);
+            document.getElementById('startBtn').innerText = 'Resume';
+            document.getElementById('timeDisplay').classList.remove('glow');
+            if(isStrict) alert("System Locked: You must finish the session!");
+        }
+
+        function resetTimer() {
+            sfx(); clearInterval(timerId); isRunning = false; timeLeft = 1500; updateDisplay();
+            document.getElementById('startBtn').innerText = 'Initialize Focus';
+            document.getElementById('timeDisplay').classList.remove('glow');
+            document.body.classList.remove('strict-mode');
+            document.getElementById('sidebar').classList.remove('hidden');
+            window.onbeforeunload = null;
+            if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+        }
+
+        function updateDisplay() {
+            const m = Math.floor(timeLeft / 60), s = timeLeft % 60;
+            document.getElementById('timeDisplay').innerText = `${m}:${s < 10 ? '0' : ''}${s}`;
+        }
+
+        function playAudio(id) { sfx(); let a = document.getElementById('aud-'+id); a.paused ? a.play().catch(()=>{}) : a.pause(); }
+
+        let aCtx, oscL, oscR, binActive = false;
+        function toggleBinaural() {
+            sfx();
+            try {
+                if(!aCtx) {
+                    aCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    oscL = aCtx.createOscillator(); oscR = aCtx.createOscillator();
+                    let pL = aCtx.createStereoPanner(), pR = aCtx.createStereoPanner();
+                    oscL.frequency.value = 200; pL.pan.value = -1;
+                    oscR.frequency.value = 214; pR.pan.value = 1;
+                    oscL.connect(pL).connect(aCtx.destination);
+                    oscR.connect(pR).connect(aCtx.destination);
+                    oscL.start(); oscR.start();
+                }
+                binActive ? aCtx.suspend() : aCtx.resume();
+                binActive = !binActive;
+                document.getElementById('binBtn').innerText = binActive ? 'Stop Synth' : 'Start Synthesis';
+            } catch(e) { console.error("Audio Synthesis failed", e); }
+        }
+
+        let tasks = JSON.parse(localStorage.getItem('meridian_tasks')) || [];
+        function addTask() { 
+            let i = document.getElementById('taskInp'); 
+            if(i.value.trim()) { 
+                tasks.push({t: i.value.trim(), d: false}); 
+                i.value=''; renderTasks(); 
+            } 
+        }
+        function renderTasks() {
+            const list = document.getElementById('taskList'); list.innerHTML = '';
+            tasks.forEach((t, i) => {
+                const li = document.createElement('li'); li.className = 'task-item';
+                li.draggable = true;
+                li.ondragstart = () => { dragIdx = i; li.classList.add('dragging'); };
+                li.ondragover = (e) => e.preventDefault();
+                li.ondrop = () => { 
+                    const moved = tasks.splice(dragIdx, 1)[0]; 
+                    tasks.splice(i, 0, moved); 
+                    renderTasks(); 
+                };
+                li.innerHTML = `<span class="task-text ${t.d?'done':''}" onclick="tasks[${i}].d=!tasks[${i}].d; renderTasks();">${t.t}</span>
+                                <button onclick="tasks.splice(${i},1); renderTasks();" style="background:none;border:none;color:var(--pink);cursor:pointer;padding:5px;">✕</button>`;
+                list.appendChild(li);
+            });
+            localStorage.setItem('meridian_tasks', JSON.stringify(tasks));
+        }
+
+        function logSession() {
+            let h = JSON.parse(localStorage.getItem('meridian_history')) || {};
+            let d = new Date().toISOString().split('T')[0];
+            h[d] = (h[d] || 0) + 1;
+            localStorage.setItem('meridian_history', JSON.stringify(h));
+        }
+
+        function drawChart() {
+            const cv = document.getElementById('analyticsCanvas'), ctx = cv.getContext('2d');
+            const h = JSON.parse(localStorage.getItem('meridian_history')) || {};
+            // Set resolution based on CSS size
+            cv.width = cv.offsetWidth; cv.height = cv.offsetHeight;
+            ctx.clearRect(0,0,cv.width,cv.height);
+            for(let i=0; i<7; i++) {
+                let d = new Date(); d.setDate(d.getDate() - i);
+                let ds = d.toISOString().split('T')[0];
+                let v = (h[ds] || 0) * 35;
+                let x = cv.width - (i+1)*(cv.width/8), y = cv.height - v - 25;
+                let g = ctx.createLinearGradient(0, y, 0, cv.height);
+                g.addColorStop(0, '#00F0FF'); g.addColorStop(1, '#9D00FF');
+                ctx.fillStyle = g; ctx.fillRect(x, Math.max(0, y), (cv.width/10), v);
+                ctx.fillStyle = '#A09DB0'; ctx.font = '10px Outfit'; 
+                ctx.fillText(ds.slice(8), x+10, cv.height-8);
+            }
+        }
+
+        function parseMD() {
+            let v = document.getElementById('mdInput').value;
+            localStorage.setItem('meridian_notes', v);
+            document.getElementById('mdOutput').innerHTML = v.replace(/\n/g, '<br>').replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+        }
+        function exportData() { let b = new Blob([JSON.stringify(localStorage)], {type: 'application/json'}); let a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'meridian_backup.json'; a.click(); }
+        function importData(e) {
+            let r = new FileReader();
+            r.onload = (ev) => { try { let d = JSON.parse(ev.target.result); Object.keys(d).forEach(k => localStorage.setItem(k, d[k])); location.reload(); } catch(e){alert("Invalid Backup File");}};
+            r.readAsText(e.target.files[0]);
+        }
+
+        // Initialization
+        document.getElementById('mdInput').value = localStorage.getItem('meridian_notes') || '';
+        parseMD(); renderTasks(); updateDisplay();
+    </script>
+</body>
+</html>
